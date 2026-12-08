@@ -1,0 +1,7 @@
+[wire\:cloak], [wire\:loading]:not([data-wire-visible]),
+[wire\:dirty]:not([data-wire-ready]), [wire\:offline]:not([data-wire-ready]),
+[hidden] { display: none !important; }
+
+[data-loading] { cursor: progress; }
+[data-wire-leaving] { pointer-events: none; }
+[data-wire-teleport] { display: contents; }

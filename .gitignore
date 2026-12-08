@@ -1,0 +1,15 @@
+node_modules/
+data/
+/database/*.sqlite
+/database/*.sqlite-*
+/database/.wire-layout-*/
+/storage/framework/.wire-secret
+/storage/app/private/*
+!/storage/app/private/.gitignore
+*.tgz
+.env
+.env.*
+!.env.example
+coverage/
+playwright-report/
+test-results/

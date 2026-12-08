@@ -1,0 +1,52 @@
+{
+  "name": "@wire-node/core",
+  "version": "0.6.1",
+  "description": "Baseplate application boilerplate for Node.js, with a SQLite-backed workspace and the Wire Node component runtime",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "exports": {
+    ".": "./packages/wire-node/src/index.mjs",
+    "./testing": "./packages/wire-node/src/testing.mjs"
+  },
+  "bin": {
+    "wire-node": "./packages/wire-node/bin/wire-node.mjs"
+  },
+  "files": [
+    "packages/wire-node/src",
+    "packages/wire-node/bin",
+    "app/**/*.mjs",
+    "bootstrap/app.mjs",
+    "config/*.mjs",
+    "database/migrations/*.mjs",
+    "modules/**/*.mjs",
+    "public/index.mjs",
+    "public/images/wire-mark.svg",
+    "resources/css/*.css",
+    "resources/js/*.mjs",
+    "resources/views/**/*.mjs",
+    "routes/*.mjs",
+    "README.md",
+    "AGENTS.md",
+    "FEATURES.md"
+  ],
+  "scripts": {
+    "start": "node public/index.mjs",
+    "setup": "node routes/console.mjs app:install",
+    "console": "node routes/console.mjs",
+    "test": "node --test tests/Unit/*.test.mjs tests/Feature/*.test.mjs",
+    "test:browser": "node --test tests/Browser/*.test.mjs",
+    "test:all": "npm test && npm run test:browser"
+  },
+  "dependencies": {
+    "@alpinejs/csp": "^3.17.6",
+    "morphdom": "^2.7.8",
+    "nodemailer": "^10.6.4",
+    "parse5": "^8.1.1",
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
