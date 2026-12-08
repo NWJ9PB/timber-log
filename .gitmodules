@@ -7,3 +7,12 @@
 [submodule "administration"]
 	path = modules/administration
 	url = ../baseplate-module-administration.git
+[submodule "modules/administration"]
+	path = modules/administration
+	url = https://github.com/nwj9pb/administration
+[submodule "modules/authentication"]
+	path = modules/authentication
+	url = https://github.com/nwj9pb/authentication
+[submodule "modules/workspace"]
+	path = modules/workspace
+	url = https://github.com/nwj9pb/workspace
