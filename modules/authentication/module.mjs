@@ -1,7 +1,7 @@
 import { destination } from '../../app/Http/Middleware/Access.mjs';
 import { page, redirect } from '../../app/Http/Middleware/WebSecurity.mjs';
-import { devMail, registrationClosed, welcome } from '../../resources/views/layouts/app.mjs';
-import { maintenanceScreen } from '../../resources/views/auth/Maintenance.mjs';
+import { devMail, registrationClosed, welcome } from './views/screens.mjs';
+import { maintenanceScreen } from './views/Maintenance.mjs';
 import { send } from '../../packages/wire-node/src/protocol.mjs';
 
 function form(path, access, methods = ['GET', 'POST']) {

@@ -3,7 +3,7 @@ import cluster from 'node:cluster';
 import { parseArgs } from 'node:util';
 import { createStarterApp } from '../bootstrap/app.mjs';
 import { loadConfiguration } from '../config/app.mjs';
-import { createSmtpSender } from '../app/Mail/AccountMail.mjs';
+import { createSmtpSender } from '../modules/authentication/mail/AccountMail.mjs';
 import { attachShardWorker, runShardPool } from '../app/Services/ShardPool.mjs';
 import { createServerUsage, createUsageLedger } from '../app/Services/ServerUsage.mjs';
 import { joinKeyPath, readJoinKey, readWorkerProfile, validateWorkerId } from '../config/shard-link.mjs';

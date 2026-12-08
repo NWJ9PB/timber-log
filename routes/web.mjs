@@ -1,7 +1,7 @@
 import { HttpError } from '../packages/wire-node/src/index.mjs';
 import { accessGranted, destination, maintenanceBlocks, ready } from '../app/Http/Middleware/Access.mjs';
 import { redirect } from '../app/Http/Middleware/WebSecurity.mjs';
-import { serveBrandingAsset } from '../app/Http/Controllers/BrandingAssets.mjs';
+import { serveBrandingAsset } from '../modules/administration/controllers/BrandingAssets.mjs';
 import { isBrandingPath } from '../app/Services/BrandingAssets.mjs';
 import { isPlatformPath } from '../app/Services/ModuleRegistry.mjs';
 import { layout } from '../resources/views/layouts/app.mjs';

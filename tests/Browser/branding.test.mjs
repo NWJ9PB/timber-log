@@ -7,7 +7,7 @@ import { launch, monitor } from '../Support/browser.mjs';
 import { serve } from '../Support/http.mjs';
 import { freshDatabase } from '../Support/fresh-database.mjs';
 
-async function openBranding(t) {
+async function openBranding(t, beforeNavigation) {
   const { filename, cleanup } = await freshDatabase();
   const accounts = openAccounts({ filename });
   const admin = accounts.register({ name: 'Branding fixture', email: 'branding@example.test', hash: 'fixture-not-a-password' });
@@ -26,12 +26,20 @@ async function openBranding(t) {
   const errors = monitor(page);
   page.setDefaultTimeout(6_000);
   await page.goto(base + '/dashboard');
+  await beforeNavigation?.(page);
   await page.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'Branding' }).click();
   await page.getByRole('heading', { name: 'Branding', exact: true }).waitFor();
   return { base, chrome, errors, page };
 }
 
 const raster = (width, height) => sharp({ create: { width, height, channels: 3, background: '#b34e17' } });
+
+function holdEditorScript(t, url = '**/branding-controls.mjs') {
+  let release;
+  const gate = new Promise(done => { release = done; });
+  t.after(() => release());
+  return { release, install: page => page.route(url, async route => { await gate; await route.continue(); }) };
+}
 
 async function stage(page, label, field, file) {
   await page.evaluate(() => {
@@ -64,7 +72,8 @@ test('an administrator can stage and save an icon, refreshing browser favicon li
 });
 
 test('clearing a file selection cannot save the previously staged branding image', async t => {
-  const { errors, page } = await openBranding(t);
+  const held = holdEditorScript(t);
+  const { errors, page } = await openBranding(t, held.install);
   const save = page.getByRole('button', { name: 'Save icon', exact: true });
   await stage(page, 'Workspace icon', 'iconUpload', {
     name: 'logo.png', mimeType: 'image/png', buffer: await raster(64, 64).png().toBuffer(),
@@ -72,7 +81,7 @@ test('clearing a file selection cannot save the previously staged branding image
   assert.equal(await save.isEnabled(), true);
   const picker = page.getByLabel('Workspace icon', { exact: true });
   assert.equal(await picker.evaluate(input => input.files[0]?.name), 'logo.png', 'The staged name should remain in the file picker');
-  await picker.setInputFiles([]);
+  try { await picker.setInputFiles([]); } finally { held.release(); }
   assert.equal(await picker.evaluate(input => input.files.length), 0);
   assert.equal(await save.isEnabled(), false, 'An empty file picker must not leave the previous image ready to save');
   assert.deepEqual(errors, []);
@@ -122,6 +131,84 @@ test('authentication banners load for guests and the sidebar can switch and fall
   await page.locator('.sidebar .brand [data-workspace-name]').waitFor();
   assert.equal(await page.locator('[data-sidebar-banner]').count(), 0);
   assert.deepEqual([...errors, ...guestErrors], []);
+});
+
+test('a delayed branding download does not block Wire or reset unrelated cold-page edits', async t => {
+  const { base, page } = await openBranding(t);
+  const observed = [];
+  for (const profile of [false, true]) {
+    const cold = await page.context().newPage();
+    const held = holdEditorScript(t);
+    try {
+      await held.install(cold);
+      await cold.goto(base + (profile ? '/settings/profile' : '/admin/branding'), { waitUntil: 'commit' });
+      const input = profile ? cold.getByLabel('Display name', { exact: true }) : cold.getByRole('combobox', { name: /^Sidebar layout/ });
+      await input.waitFor();
+      const ready = () => Boolean(window.Livewire?.first());
+      const independent = await cold.waitForFunction(ready, null, { timeout: 4000 }).then(() => true, error => {
+        if (error.name !== 'TimeoutError') throw error;
+        return false;
+      });
+      if (profile) await input.fill('Cold profile edit'); else await input.selectOption('banner');
+      held.release();
+      await cold.waitForFunction(ready);
+      const afterBinding = await input.inputValue();
+      await cold.getByRole('button', { name: profile ? 'Save changes' : 'Save sidebar layout', exact: true }).click();
+      await cold.getByText(profile ? 'Profile saved.' : 'Sidebar layout saved.', { exact: true }).waitFor();
+      await cold.reload();
+      observed.push([independent, afterBinding, await input.inputValue()]);
+    } finally { held.release(); await cold.close(); }
+  }
+  assert.deepEqual(observed, [[true, 'banner', 'banner'], [true, 'Cold profile edit', 'Cold profile edit']]);
+});
+
+test('cold branding controls wait for the shell handlers without blocking sidebar edits', async t => {
+  const { base, page } = await openBranding(t);
+  const cold = await page.context().newPage();
+  cold.setDefaultTimeout(6_000);
+  const errors = monitor(cold);
+  const shell = '**/starter-ui.mjs', held = holdEditorScript(t, shell);
+  const requests = [];
+  cold.on('request', request => requests.push(new URL(request.url()).pathname));
+  try {
+    await held.install(cold);
+    await Promise.all([cold.waitForRequest(shell), cold.goto(base + '/admin/branding', { waitUntil: 'commit' })]);
+    await cold.waitForFunction(() => Boolean(window.Livewire?.first()));
+    const layout = cold.getByRole('combobox', { name: /^Sidebar layout/ });
+    await layout.selectOption('banner');
+    const swatch = cold.getByLabel('Accent color', { exact: true }), picker = cold.getByLabel('Workspace icon', { exact: true });
+    assert.deepEqual([await swatch.isVisible(), await picker.isVisible()], [false, false], 'Do not expose unbound branding controls');
+    held.release();
+    await swatch.fill('#26d998');
+    assert.equal(await cold.getByLabel('Accent color hex', { exact: true }).inputValue(), '#26d998');
+    await stage(cold, 'Workspace icon', 'iconUpload', { name: 'cold.png', mimeType: 'image/png', buffer: await raster(32, 32).png().toBuffer() });
+    const saveIcon = cold.getByRole('button', { name: 'Save icon', exact: true });
+    assert.ok(await saveIcon.isVisible() && await saveIcon.isEnabled(), 'Staging must not hide the bound form again');
+    await picker.setInputFiles([]);
+    assert.equal(await saveIcon.isEnabled(), false);
+    await cold.getByRole('button', { name: 'Save sidebar layout', exact: true }).click();
+    await cold.getByText('Sidebar layout saved.', { exact: true }).waitFor();
+    await cold.reload();
+    assert.equal(await layout.inputValue(), 'banner');
+    assert.ok(!requests.includes('/branding-controls.mjs'), 'The compatibility URL is not a startup dependency');
+    assert.deepEqual(errors, []);
+  } finally { held.release(); await cold.close(); }
+});
+
+test('the first swatch selection survives saving when an editor asset is delayed on navigation', async t => {
+  const held = holdEditorScript(t);
+  const { page } = await openBranding(t, held.install);
+  const swatch = page.getByLabel('Accent color', { exact: true });
+  const hex = page.getByLabel('Accent color hex', { exact: true });
+  let firstHex;
+  try {
+    await swatch.fill('#26d998');
+    firstHex = await hex.inputValue();
+  } finally { held.release(); }
+  await page.getByRole('button', { name: 'Save accent', exact: true }).click();
+  await page.getByText('Accent saved.', { exact: true }).waitFor();
+  await page.reload();
+  assert.deepEqual([firstHex, await swatch.inputValue(), await hex.inputValue()], ['#26d998', '#26d998', '#26d998']);
 });
 
 test('saved base colors switch with system appearance and can be applied as named colorways', async t => {

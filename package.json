@@ -21,6 +21,9 @@
     "config/*.mjs",
     "database/migrations/*.mjs",
     "modules/**/*.mjs",
+    "modules/*/assets/*.css",
+    "modules/*/README.md",
+    "!modules/*/tests/**",
     "public/index.mjs",
     "public/images/wire-mark.svg",
     "resources/css/*.css",
@@ -35,7 +38,7 @@
     "start": "node public/index.mjs",
     "setup": "node routes/console.mjs app:install",
     "console": "node routes/console.mjs",
-    "test": "node --test tests/Unit/*.test.mjs tests/Feature/*.test.mjs",
+    "test": "node --test tests/Unit/*.test.mjs tests/Feature/*.test.mjs modules/*/tests/Unit/*.test.mjs",
     "test:browser": "node --test tests/Browser/*.test.mjs",
     "test:all": "npm test && npm run test:browser"
   },

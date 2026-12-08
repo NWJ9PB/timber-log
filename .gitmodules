@@ -1,0 +1,9 @@
+[submodule "authentication"]
+	path = modules/authentication
+	url = ../baseplate-module-authentication.git
+[submodule "workspace"]
+	path = modules/workspace
+	url = ../baseplate-module-workspace.git
+[submodule "administration"]
+	path = modules/administration
+	url = ../baseplate-module-administration.git

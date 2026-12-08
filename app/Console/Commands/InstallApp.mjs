@@ -7,7 +7,7 @@ import { loadConfiguration } from '../../../config/app.mjs';
 import { installationPath, readInstallation, validateDeployment } from '../../../config/deployment.mjs';
 import { ensureMainJoinKey, readJoinKey, saveWorkerProfile, workerProfile } from '../../../config/shard-link.mjs';
 import { createStarterApp } from '../../../bootstrap/app.mjs';
-import { createSmtpSender } from '../../Mail/AccountMail.mjs';
+import { createSmtpSender } from '../../../modules/authentication/mail/AccountMail.mjs';
 import { openAccounts } from '../../Models/AccountStore.mjs';
 import { acceptablePassword, cleanName, hashPassword, normalizeEmail, validEmail, validName } from '../../Services/Credentials.mjs';
 import { controlCall, sharedIdentity } from '../../Services/ShardLink.mjs';

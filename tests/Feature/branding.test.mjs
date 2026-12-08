@@ -7,7 +7,7 @@ import { createStarterApp } from '../../bootstrap/app.mjs';
 import { openAccounts } from '../../app/Models/AccountStore.mjs';
 import { serve, attr } from '../Support/http.mjs';
 import { freshDatabase } from '../Support/fresh-database.mjs';
-import { up as previousBrandingSchema } from '../../database/migrations/007_add_workspace_branding.mjs';
+import { up as previousBrandingSchema } from '../../modules/administration/migrations/007_add_workspace_branding.mjs';
 
 function session(accounts, name, admin) {
   const user = accounts.register({ name, email: `${name.toLowerCase()}@example.test`, hash: 'test-not-a-password' });

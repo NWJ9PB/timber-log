@@ -1,10 +1,10 @@
-import { Appearance, Dashboard, Profile } from '../../app/Livewire/Account/AccountPages.mjs';
+import { Appearance, Dashboard, Profile } from './components/AccountPages.mjs';
 import { redirect } from '../../app/Http/Middleware/WebSecurity.mjs';
 
 const view = (path, name, component, title) => ({ path, name, component, title, access: 'verified' });
 function form(path, access, methods = ['GET', 'POST']) {
-  return { path, access, methods, handle(ctx, { controller }) {
-    return ctx.req.method === 'POST' ? controller.submit(path, ctx) : controller.view(path, ctx);
+  return { path, access, methods, handle(ctx, { workspaceController }) {
+    return ctx.req.method === 'POST' ? workspaceController.submit(path, ctx) : workspaceController.view(path, ctx);
   } };
 }
 

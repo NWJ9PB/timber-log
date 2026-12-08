@@ -4,9 +4,9 @@ import { up as addAdministration } from './003_add_administration.mjs';
 import { up as addSharedRuntime } from './004_add_shared_runtime.mjs';
 import { up as addModuleStates } from './005_add_module_states.mjs';
 import { up as addMaintenance } from './006_add_maintenance.mjs';
-import { up as addWorkspaceBranding } from './007_add_workspace_branding.mjs';
-import { up as addColorwayPresets } from './008_add_colorway_presets.mjs';
-import { up as addColorwaySurfaces } from './009_add_colorway_surfaces.mjs';
+import { up as addWorkspaceBranding } from '../../modules/administration/migrations/007_add_workspace_branding.mjs';
+import { up as addColorwayPresets } from '../../modules/administration/migrations/008_add_colorway_presets.mjs';
+import { up as addColorwaySurfaces } from '../../modules/administration/migrations/009_add_colorway_surfaces.mjs';
 
 export function migrate(db, transaction) {
   transaction(() => {

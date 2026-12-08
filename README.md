@@ -8,9 +8,10 @@ Baseplate uses **Wire Node** (`@wire-node/core`) to render interactive component
 
 ## Run Baseplate
 
-You need **Node.js 22.13 or later** and npm. From the root of a fresh checkout:
+You need **Node.js 22.13 or later**, npm, and read access to all three private [module repositories](#module-repositories). From the root of a fresh Git checkout:
 
 ```sh
+git submodule update --init --recursive
 npm ci
 npm run setup -- --mode single
 npm start
@@ -32,11 +33,11 @@ Open `/admin` while signed in with that verified account. For unattended install
 
 ## Make it your own
 
-Start a new project from a copy or fork of this repository, without copying a running workspace's database or private storage. Each fresh installation starts as **Baseplate**; upgrading an existing installation keeps its saved name.
+Start a new project from a recursive Git clone or fork of this repository, without copying a running workspace's database or private storage. Each fresh installation starts as **Baseplate**; upgrading an existing installation keeps its saved name.
 
 - **Name your app.** In **Administration → Workspace**, change **Workspace name**. Pages, account emails, and startup messages use the saved name. If your fork should start every new database with a different name, change the [workspace default](./config/workspace.mjs), not the runtime package name.
 - **Choose what to keep.** Members have profile, password, session, and appearance settings. Administrators can invite users, manage roles, review activity, check server usage, and pause member access under **Maintenance**. Turn optional features off under **Modules** without deleting their data.
-- **Add your own features.** Use the [workspace module](./modules/workspace/module.mjs) as a working example of pages, access rules, and navigation. Put application logic in `app/`, register the module in [modules/index.mjs](./modules/index.mjs), and restart to load the new code. The console manages installed modules; it does not install code.
+- **Add your own features.** Use the [workspace submodule](./modules/workspace) as a working example of pages, access rules, and navigation. Keep feature code alongside its manifest, register the module in [modules/index.mjs](./modules/index.mjs), and restart to load the new code. The console manages installed modules; it does not install code.
 
 ### Workspace branding
 
@@ -49,6 +50,22 @@ To make a custom OLED colorway:
 1. Under **Create a colorway**, enter a name and choose an accent.
 2. Open **Surface colors → Use OLED dark colors**. This sets the dark canvas and sidebar to `#000000` without changing light mode or your accent. Set **Dark mode → Panels** to `#000000` too if you want black cards. Both modes also have separate text, muted text, and border controls.
 3. Choose **Add colorway** to save it to the list. Choose **Apply** when you want the workspace to use it.
+
+## Module repositories
+
+Baseplate pins three independently maintained repositories. The parent owns [the registry](./modules/index.mjs), the application shell, routing and access checks, shared account services, and database initialization.
+
+| Checkout | Private upstream | Owns |
+| --- | --- | --- |
+| `modules/authentication` | [baseplate-module-authentication](https://github.com/NWJ9PB/baseplate-module-authentication) | Sign-in, registration, verification and recovery handlers, guest screens, and account mail. |
+| `modules/workspace` | [baseplate-module-workspace](https://github.com/NWJ9PB/baseplate-module-workspace) | Dashboard, profile, appearance, and account-management forms. |
+| `modules/administration` | [baseplate-module-administration](https://github.com/NWJ9PB/baseplate-module-administration) | Admin pages, admin data access, branding assets and migrations, and the admin stylesheet. |
+
+Use `git clone --recurse-submodules` for a new checkout. After pulling Baseplate or switching branches, `git submodule update --init --recursive` restores the pinned commits; it does not follow module branch tips. GitHub source ZIPs do not include submodules.
+
+To change a module, branch inside it: `git -C modules/workspace switch -c fix/profile`, for example. Test in the full Baseplate checkout, then commit, push, and merge in the module repository. Check out the published commit you want inside `modules/workspace`, run `git add modules/workspace` in Baseplate, and commit that pointer separately. Inspect pins with `git submodule status --recursive` and staged updates with `git diff --cached --submodule=log`.
+
+The submodule URLs are relative to the parent remote: keep the repositories as siblings, or set explicit module URLs when forking to another owner. An npm tarball from an initialized checkout includes implementation files; distribute it only to people authorized to receive that source.
 
 ## Write a component
 
@@ -132,8 +149,8 @@ Use the main instance's actual port if you changed `PORT`. Workers share the sam
 | Path                                                                                    | What to find there                                                                      |
 |-----------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
 | [`packages/wire-node/`](./packages/wire-node/)                                          | Component runtime, browser client, testing API, and scaffolding CLI.                    |
-| [`app/`](./app/) and [`resources/`](./resources/)                                       | Application components, models, controllers, services, views, CSS, and browser scripts. |
-| [`modules/`](./modules/) and [`routes/`](./routes/)                                     | Feature definitions, navigation, web routing, and console commands.                     |
+| [`app/`](./app/) and [`resources/`](./resources/)                                       | Shared account storage and services, request security, form helpers, and the page shell. |
+| [`modules/`](./modules/) and [`routes/`](./routes/)                                     | Pinned feature implementations, trusted module registration, and web and console routing. |
 | [`public/index.mjs`](./public/index.mjs) and [`bootstrap/app.mjs`](./bootstrap/app.mjs) | HTTP entry point and Baseplate application wiring.                                      |
 | [`config/`](./config/) and [`database/migrations/`](./database/migrations/)             | Runtime settings, data paths, and schema migrations.                                    |
 
@@ -148,7 +165,7 @@ node packages/wire-node/bin/wire-node.mjs make examples.counter --split --test
 node --test components/examples/counter.test.mjs
 ```
 
-The generated test uses `testComponent` from `@wire-node/core/testing` to call the component over HTTP. When contributing a fix, put server behavior tests in [`tests/Unit/`](./tests/Unit/) or [`tests/Feature/`](./tests/Feature/). Use [`tests/Browser/`](./tests/Browser/) when the regression depends on real clicks, navigation, or DOM updates.
+The generated test uses `testComponent` from `@wire-node/core/testing` to call the component over HTTP. Keep focused feature tests in the owning module's `tests/Unit/`; `npm test` runs those along with the parent's [unit](./tests/Unit/) and [HTTP integration tests](./tests/Feature/). Use [`tests/Browser/`](./tests/Browser/) when the regression depends on real clicks, navigation, or DOM updates.
 
 ## License
 

@@ -5,7 +5,7 @@ const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const literals = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/;
 const parameter = /^:[A-Za-z][A-Za-z0-9_-]*$/;
 const accessKinds = new Set(['public', 'guest', 'signed-in', 'unverified', 'verified', 'admin']);
-const platformAssets = new Set(['/wire-mark.svg', '/starter.css', '/admin.css', '/shell.css', '/starter-ui.mjs']);
+const platformAssets = new Set(['/wire-mark.svg', '/starter.css', '/admin.css', '/branding-controls.mjs', '/shell.css', '/starter-ui.mjs']);
 export const isPlatformPath = path => path === '/_wire' || path.startsWith('/_wire/') || platformAssets.has(path) || isBrandingPath(path);
 const list = value => Object.freeze([...value ?? []]);
 const isAdminPath = path => path === '/admin' || path.startsWith('/admin/');

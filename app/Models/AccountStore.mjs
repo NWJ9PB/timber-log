@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { migrate } from '../../database/migrations/index.mjs';
 import { normalizeEmail, opaqueToken, validToken } from '../Services/Credentials.mjs';
-import { administrationData } from './AdministrationStore.mjs';
+import { administrationData } from '../../modules/administration/models/AdministrationStore.mjs';
 import { HttpError } from '../../packages/wire-node/src/index.mjs';
 
 const idFor = token => createHash('sha256').update(token).digest('hex');

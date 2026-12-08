@@ -1,8 +1,8 @@
-import { AdminInvite, AdminUser, AdminUsers } from '../../app/Livewire/Admin/UserPages.mjs';
-import { AdminActivity, AdminOverview, AdminSessions, AdminSystem, AdminWorkspace } from '../../app/Livewire/Admin/ConsolePages.mjs';
-import { ModuleManager } from '../../app/Livewire/Admin/ModuleManager.mjs';
-import { MaintenanceManager } from '../../app/Livewire/Admin/MaintenanceManager.mjs';
-import { Branding } from '../../app/Livewire/Admin/Branding.mjs';
+import { AdminInvite, AdminUser, AdminUsers } from './components/UserPages.mjs';
+import { AdminActivity, AdminOverview, AdminSessions, AdminSystem, AdminWorkspace } from './components/ConsolePages.mjs';
+import { ModuleManager } from './components/ModuleManager.mjs';
+import { MaintenanceManager } from './components/MaintenanceManager.mjs';
+import { Branding } from './components/Branding.mjs';
 
 const page = (path, name, component, title) => ({ path, name, component, title, access: 'admin' });
 const navigation = (path, label, icon, match) => [{ path, label, icon, match }];
