@@ -1,18 +1,21 @@
 [submodule "authentication"]
 	path = modules/authentication
-	url = ../baseplate-module-authentication.git
+	url = https://github.com/nwj9pb/authentication
 [submodule "workspace"]
 	path = modules/workspace
-	url = ../baseplate-module-workspace.git
+	url = https://github.com/nwj9pb/workspace
 [submodule "administration"]
 	path = modules/administration
-	url = ../baseplate-module-administration.git
-[submodule "modules/administration"]
-	path = modules/administration
 	url = https://github.com/nwj9pb/administration
-[submodule "modules/authentication"]
-	path = modules/authentication
-	url = https://github.com/nwj9pb/authentication
-[submodule "modules/workspace"]
-	path = modules/workspace
-	url = https://github.com/nwj9pb/workspace
+[submodule "api"]
+	path = modules/api
+	url = https://github.com/nwj9pb/api
+[submodule "public-site"]
+	path = modules/public-site
+	url = https://github.com/nwj9pb/public-site
+[submodule "event-ticketing"]
+	path = modules/event-ticketing
+	url = https://github.com/nwj9pb/event-ticketing
+[submodule "gate-turnstile"]
+	path = modules/gate-turnstile
+	url = https://github.com/nwj9pb/gate-turnstile
