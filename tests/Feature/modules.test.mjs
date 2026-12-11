@@ -26,6 +26,7 @@ class Notes extends Component {
 
 const moduleRegistry = createModuleRegistry([authentication, ...workspace, ...administration, {
   id: 'notes', title: 'Team notes', area: 'workspace', defaultEnabled: false, dependsOn: ['dashboard'],
+  optionalDependsOn: ['notes-directory'],
   pages: [{ path: '/notes', name: 'notes', component: Notes, title: 'Team notes', access: 'verified' }],
   native: [{ path: '/notes/status', methods: ['GET'], access: 'verified', handle: ctx => send(ctx.res, 200, { available: true }) }],
   navigation: [{ path: '/notes', label: 'Notes' }],
@@ -47,6 +48,8 @@ test('module management persists between app instances and reauthorizes saved co
   assert.equal(manager.status, 200);
   const markup = await manager.text();
   assert.ok(markup.includes('data-module-id="sessions"'));
+  assert.ok(markup.includes('data-module-package="notes"'));
+  assert.ok(markup.includes('Optional:') && markup.includes('notes-directory (Not installed)'));
   const cookies = [admin, ...manager.headers.getSetCookie().map(value => value.split(';')[0])].join('; ');
   const page = await get(second, '/admin/sessions', cookies);
   assert.equal(page.status, 200);

@@ -3,11 +3,10 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { loadConfiguration } from '../../../config/app.mjs';
+import { loadConfiguration, configuredDelivery } from '../../../config/app.mjs';
 import { installationPath, readInstallation, validateDeployment } from '../../../config/deployment.mjs';
 import { ensureMainJoinKey, readJoinKey, saveWorkerProfile, workerProfile } from '../../../config/shard-link.mjs';
 import { createStarterApp } from '../../../bootstrap/app.mjs';
-import { createSmtpSender } from '../../../modules/authentication/mail/AccountMail.mjs';
 import { openAccounts } from '../../Models/AccountStore.mjs';
 import { acceptablePassword, cleanName, hashPassword, normalizeEmail, validEmail, validName } from '../../Services/Credentials.mjs';
 import { controlCall, sharedIdentity } from '../../Services/ShardLink.mjs';
@@ -84,7 +83,7 @@ export async function installApp(args, { root = process.cwd(), env = process.env
     firstAdmin = { email, name, hash: await hashPassword(password) };
   }
   const config = await loadConfiguration({ root, env: { ...env, WIRE_MODE: deployment.mode, WIRE_SHARDS: String(deployment.shards) } });
-  const deliver = config.smtpUrl ? createSmtpSender(config.smtpUrl, config.mailFrom) : undefined;
+  const deliver = configuredDelivery(config);
   const app = createStarterApp({ ...config, deliver, sharedRuntime: deployment.mode !== 'single' });
   const workspaceName = app.workspaceName();
   app.close();

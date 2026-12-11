@@ -106,7 +106,7 @@ export function runShardPool({ shards, port, database, workspaceName }) {
   slots.forEach(spawn);
 }
 
-export function attachShardWorker({ slot, shards, server, meter }) {
+export function attachShardWorker({ slot, shards, server, meter, beforeClose }) {
   if (!cluster.isWorker || !Number.isSafeInteger(slot) || slot < 1 || slot > shards) throw new Error('Invalid shard worker slot');
   const current = `shard-${slot}`;
   let roster = Array.from({ length: shards }, (_, index) => ({ id: `shard-${index + 1}`, status: 'starting' }));
@@ -121,6 +121,7 @@ export function attachShardWorker({ slot, shards, server, meter }) {
     if (stopping) return;
     stopping = true;
     clearInterval(timer);
+    beforeClose?.();
     force = setTimeout(() => server.closeAllConnections(), 3000);
     force.unref();
     server.close(() => { clearTimeout(force); if (process.connected) process.disconnect(); });

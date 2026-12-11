@@ -1,12 +1,12 @@
-import { AuthError } from '../Services/AccountAuth.mjs';
+import { AuthError } from '../Services/AccountTypes.mjs';
 
 export function confirmPassword(form) {
   if (form.password !== form.confirmation) throw new AuthError({ confirmation: 'The passwords do not match.' });
 }
 
-export function limitForm(rate, { req, res }, key, limit, identity, perIdentity) {
+export function limitForm(rate, { req, res, clientAddress = req.socket.remoteAddress ?? '' }, key, limit, identity, perIdentity) {
   return rate.consume(req, res, [
-    [`${key}:ip:${req.socket.remoteAddress ?? ''}`, limit], ...(identity ? [[`${key}:subject:${identity}`, perIdentity]] : []),
+    [`${key}:ip:${clientAddress}`, limit], ...(identity ? [[`${key}:subject:${identity}`, perIdentity]] : []),
   ]);
 }
 

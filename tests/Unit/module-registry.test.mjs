@@ -23,6 +23,30 @@ test('module switches cannot lock out core modules or break enabled dependencies
   assert.equal(modules.view([{ id: 'users', enabled: false }]).row('sessions').status, 'blocked');
 });
 
+test('optional module dependencies do not block installation or disabling the dependency', async () => {
+  const make = await registry();
+  const turnstile = define('turnstile', { optionalDependsOn: ['authentication'] });
+  const standalone = make([turnstile]);
+  assert.equal(standalone.view().isEnabled('turnstile'), true);
+  assert.deepEqual(standalone.view().row('turnstile').optionalDependsOn, ['authentication']);
+  assert.deepEqual(standalone.view().row('turnstile').dependencies, [
+    { id: 'authentication', title: 'authentication', kind: 'optional', status: 'not-installed' },
+  ]);
+  const modules = make([turnstile, define('authentication')]);
+  assert.equal(modules.planChange([], 'authentication', false).enabled, false);
+  assert.equal(modules.view([{ id: 'authentication', enabled: false }]).isEnabled('turnstile'), true);
+});
+
+test('inventory reports what prevents the next switch from succeeding', async () => {
+  const make = await registry();
+  const modules = make([define('source', { title: 'Data source' }), define('report', { title: 'Reports', dependsOn: ['source'] })]);
+  const state = modules.view();
+  assert.equal(state.row('source').switchBlocked, 'Disable Reports before disabling Data source.');
+  assert.throws(() => modules.planChange([], 'source', false), error => error.message === state.row('source').switchBlocked);
+  const paused = [{ id: 'source', enabled: false }, { id: 'report', enabled: false }];
+  assert.equal(modules.view(paused).row('report').switchBlocked, 'Enable Data source before enabling Reports.');
+});
+
 test('the registry uses specific paths first and removes links owned by a disabled module', async () => {
   const make = await registry();
   const modules = make([define('records', { pages: [{ path: '/admin/records/:id', name: 'record', component: Page, title: 'Record', access: 'admin' }] }),

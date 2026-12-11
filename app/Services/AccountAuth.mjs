@@ -1,11 +1,12 @@
 import { openAccounts } from '../Models/AccountStore.mjs';
+import { appModuleCatalog } from '../../modules/index.mjs';
+import { addModuleFields } from './ModuleCatalog.mjs';
 import { acceptablePassword, checkPassword, cleanName, hashPassword, normalizeEmail, validEmail, validName } from './Credentials.mjs';
+import { AuthError, themes } from './AccountTypes.mjs';
+
+export { AuthError, themes } from './AccountTypes.mjs';
 
 const hour = 60 * 60 * 1000;
-export const themes = Object.freeze(['system', 'light', 'dark']);
-export class AuthError extends Error {
-  constructor(fields) { super('Check the submitted details.'); this.fields = fields; }
-}
 const duplicateEmail = () => new AuthError({ email: 'That email address is already in use.' });
 const badPassword = () => new AuthError({ currentPassword: 'The current password is incorrect.' });
 const stale = () => new AuthError({ currentPassword: 'Sign in again to continue.' });
@@ -16,9 +17,9 @@ const strong = value => {
 };
 
 export function createAuth({ database = ':memory:', clock = Date.now, sessionTtl = 12 * hour, rememberTtl = 30 * 24 * hour,
-  resetTtl = 30 * 60 * 1000, verificationTtl = 24 * hour } = {}) {
+  resetTtl = 30 * 60 * 1000, verificationTtl = 24 * hour, moduleCatalog = appModuleCatalog, migrateSchema = true } = {}) {
   if (![sessionTtl, rememberTtl, resetTtl, verificationTtl].every(v => Number.isSafeInteger(v) && v > 0)) throw new TypeError('Invalid account expiration');
-  const store = openAccounts({ filename: database, now: clock, sessionTtl, rememberTtl });
+  const store = openAccounts({ filename: database, now: clock, sessionTtl, rememberTtl, moduleCatalog, migrateSchema });
   const account = id => publicAccount(store.byId(id));
   function session(token) {
     const value = store.session(token);
@@ -38,7 +39,7 @@ export function createAuth({ database = ':memory:', clock = Date.now, sessionTtl
     if (!row || !await checkPassword(password, row.hash)) throw badPassword();
     return { current, hash: row.hash };
   }
-  return {
+  const auth = {
     close: store.close, account, session, startSession, endSession: store.logout, countSessions: store.countSessions,
     settings: store.admin.settings,
     maintenance: store.admin.maintenance,
@@ -124,4 +125,6 @@ export function createAuth({ database = ':memory:', clock = Date.now, sessionTtl
       return store.tokenUser(token, 'reset') ? store.resetPassword(token, await hashPassword(next)) : false;
     },
   };
+  try { return addModuleFields(auth, moduleCatalog.build('accountServices', { store, session, recheck, account }), 'account services'); }
+  catch (error) { store.close(); throw error; }
 }

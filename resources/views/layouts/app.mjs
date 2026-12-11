@@ -91,7 +91,7 @@ export function layout({ title, content, context, assets = '' }) {
     <div class="global-error" role="alert" data-wire-errors hidden></div></body></html>`;
 }
 
-export function guestCard(ctx, title, caption, content) {
-  return layout({ title, context: { ...ctx, guestLayout: true }, content: html`<section class="auth-card" aria-labelledby="screen-title">${authenticationBanner(ctx)}<div class="eyebrow">${workspaceLabel(ctx)}</div>
+export function guestCard(ctx, title, caption, content, assets = '') {
+  return layout({ title, context: { ...ctx, guestLayout: true }, assets, content: html`<section class="auth-card" aria-labelledby="screen-title">${authenticationBanner(ctx)}<div class="eyebrow">${workspaceLabel(ctx)}</div>
     <h1 id="screen-title">${title}</h1><p class="subtle-text">${caption}</p>${content}</section>` });
 }

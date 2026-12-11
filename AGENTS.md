@@ -12,6 +12,7 @@ These instructions apply throughout this repository. [README.md](./README.md) co
 
 - Start at [public/index.mjs](./public/index.mjs) for process startup and [bootstrap/app.mjs](./bootstrap/app.mjs) for application wiring. The app uses Node.js ES modules (`.mjs`); it is not a PHP or Blade project.
 - For a new page, follow [the workspace module](./modules/workspace/module.mjs). Put the component under `app/Livewire/`, declare the route's access policy and navigation in its module, and register new modules in [modules/index.mjs](./modules/index.mjs). Do not bypass the registry with a second route.
+- Keep each new application module in its own Git repository. Publish the module commit first, then use `npm run modules:add -- <name> <repository-url>` to stage the submodule pin. Register it explicitly in [modules/index.mjs](./modules/index.mjs); do not copy its implementation into the parent repository.
 - Use `app/Models/` for SQLite reads and writes, `app/Services/` for shared application logic, and `resources/` for views, styles, and browser scripts. Only change `packages/wire-node/` for behavior that should apply to all runtime consumers.
 - Register schema changes in [database/migrations/index.mjs](./database/migrations/index.mjs). Migrations run on database open, so they must be safe to repeat and preserve existing data. Test a fresh database and an upgrade when a schema change affects saved settings.
 

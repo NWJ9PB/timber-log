@@ -130,6 +130,12 @@ test('admin console: invitations, user lifecycle, session control, audit and wor
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await tab('Modules').click();
   await page.getByRole('heading', { name: 'Module management', exact: true }).waitFor();
+  const turnstile = page.locator('[data-module-package="gate-turnstile"]');
+  await turnstile.getByText('Optional: Authentication (Enabled)', { exact: true }).waitFor();
+  const administration = page.locator('[data-module-package="administration"]');
+  await administration.getByText('Disable Sessions before disabling Users.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Disable Users module', exact: true }).count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await confirm('Disable System module');
   await page.locator('[data-module-id="system"][data-module-status="disabled"]').waitFor();
   await tab('System').waitFor({ state: 'detached' });

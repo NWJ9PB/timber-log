@@ -4,11 +4,19 @@ import { isBrandingPath } from './BrandingAssets.mjs';
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const literals = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/;
 const parameter = /^:[A-Za-z][A-Za-z0-9_-]*$/;
-const accessKinds = new Set(['public', 'guest', 'signed-in', 'unverified', 'verified', 'admin']);
+const accessKinds = new Set(['public', 'guest', 'signed-in', 'unverified', 'verified', 'admin', 'api']);
+export const isApiPath = path => path === '/api' || path.startsWith('/api/');
 const platformAssets = new Set(['/wire-mark.svg', '/starter.css', '/admin.css', '/branding-controls.mjs', '/shell.css', '/starter-ui.mjs']);
 export const isPlatformPath = path => path === '/_wire' || path.startsWith('/_wire/') || platformAssets.has(path) || isBrandingPath(path);
 const list = value => Object.freeze([...value ?? []]);
 const isAdminPath = path => path === '/admin' || path.startsWith('/admin/');
+
+function dependencyIds(value, label) {
+  if (value === undefined) return list();
+  if (!Array.isArray(value) || value.some(id => typeof id !== 'string' || id.length > 64 || !slug.test(id)) ||
+      new Set(value).size !== value.length) throw new TypeError(`Invalid ${label}`);
+  return list(value);
+}
 
 function routeParts(path) {
   if (path === '/') return [];
@@ -23,6 +31,12 @@ function routeParts(path) {
 function compile(route, owner) {
   const parts = routeParts(route.path);
   if (!accessKinds.has(route.access)) throw new Error(`Missing access policy on ${route.path}`);
+  if (isApiPath(route.path) !== (route.access === 'api') || (route.access === 'api' &&
+      (!(route.path === '/api/v1' || route.path.startsWith('/api/v1/')) || typeof route.handle !== 'function' ||
+       route.methods.length !== 1 || route.methods[0] !== 'GET' || route.upgrade ||
+       (route.apiScope !== null && (typeof route.apiScope !== 'string' || !/^[a-z]{1,28}:[a-z]{1,28}$/.test(route.apiScope)))))) {
+    throw new Error(`Invalid API route ${route.path}`);
+  }
   if ((owner.area === 'admin' || isAdminPath(route.path)) && route.access !== 'admin') {
     throw new Error(`Route ${route.path} requires administrator access`);
   }
@@ -36,10 +50,15 @@ function configure(input) {
       typeof input.title !== 'string' || !input.title.trim() || !['foundation', 'workspace', 'admin'].includes(input.area)) {
     throw new Error('Invalid module definition');
   }
+  if (input.publicHome != null && typeof input.publicHome !== 'function') throw new Error(`Invalid public home contribution from ${input.id}`);
+  const dependsOn = dependencyIds(input.dependsOn, `dependencies for ${input.id}`);
+  const optionalDependsOn = dependencyIds(input.optionalDependsOn, `optional dependencies for ${input.id}`);
+  if (optionalDependsOn.some(id => id === input.id || dependsOn.includes(id))) throw new Error(`Invalid optional dependencies for ${input.id}`);
   const owner = {
     id: input.id, title: input.title, area: input.area, version: String(input.version ?? '1.0.0'),
+    packageId: input.packageId ?? input.id, packageTitle: input.packageTitle ?? input.title, packageVersion: input.packageVersion ?? input.version ?? '1.0.0',
     description: String(input.description ?? ''), required: input.required === true, defaultEnabled: input.defaultEnabled !== false,
-    dependsOn: list(input.dependsOn), pages: [], native: [], navigation: [],
+    dependsOn, optionalDependsOn, publicHome: input.publicHome ?? null, pages: [], native: [], navigation: [],
   };
   if (owner.required && !owner.defaultEnabled) throw new Error(`Required module ${owner.id} must be enabled by default`);
   owner.pages = list((input.pages ?? []).map(route => {
@@ -52,6 +71,9 @@ function configure(input) {
     const methods = list(new Set(route.methods ?? []));
     if (!methods.length || methods.some(method => !['GET', 'POST'].includes(method)) || typeof route.handle !== 'function') {
       throw new Error(`Invalid native module route ${route.path}`);
+    }
+    if (route.upgrade != null && (typeof route.upgrade !== 'function' || !methods.includes('GET'))) {
+      throw new Error(`Invalid WebSocket route ${route.path}`);
     }
     return Object.freeze(compile({ ...route, methods }, owner));
   }));
@@ -91,6 +113,12 @@ export function createModuleRegistry(declarations) {
     sorted.push(module);
   }
   ordered.forEach(visit);
+  const groups = new Map(), dependents = new Map(ordered.map(item => [item.id, []]));
+  for (const item of ordered) {
+    if (!groups.has(item.packageId)) groups.set(item.packageId, { id: item.packageId, title: item.packageTitle, version: item.packageVersion, ids: [] });
+    groups.get(item.packageId).ids.push(item.id);
+    for (const id of item.dependsOn) dependents.get(id).push(item);
+  }
   const rank = (a, b) => b.score - a.score;
   const pages = Object.freeze(ordered.flatMap(module => module.pages).sort(rank));
   const native = Object.freeze(ordered.flatMap(module => module.native).sort(rank));
@@ -101,19 +129,40 @@ export function createModuleRegistry(declarations) {
     if (route.score === other.score) throw new Error(`Duplicate route or ambiguous patterns: ${route.path}, ${other.path}`);
   }
 
+  function switchBlock(item, enabled, row) {
+    if (enabled) {
+      const missing = item.dependsOn.filter(id => !row(id)?.enabled).map(id => byId.get(id).title);
+      return missing.length ? `Enable ${missing.join(', ')} before enabling ${item.title}.` : null;
+    }
+    if (item.required) return `${item.title} is a required module`;
+    const active = dependents.get(item.id).filter(dependent => row(dependent.id)?.enabled);
+    return active.length ? `Disable ${active.map(dependent => dependent.title).join(', ')} before disabling ${item.title}.` : null;
+  }
+
   function view(flags = []) {
     const overrides = new Map(flags.map(row => [row.id, Boolean(row.enabled)]));
     const state = new Map();
     for (const item of sorted) {
       const desired = item.required || (overrides.get(item.id) ?? item.defaultEnabled);
       const missing = item.dependsOn.filter(id => !state.get(id)?.enabled);
-      state.set(item.id, Object.freeze({ id: item.id, title: item.title, version: item.version, description: item.description, area: item.area,
-        required: item.required, desired, enabled: desired && !missing.length, status: !desired ? 'disabled' : missing.length ? 'blocked' : 'enabled',
-        dependsOn: Object.freeze(item.dependsOn.map(id => byId.get(id).title)), missing: Object.freeze(missing.map(id => byId.get(id).title)),
-        routes: item.pages.length + item.native.length }));
+      state.set(item.id, { desired, enabled: desired && !missing.length, missing,
+        status: !desired ? 'disabled' : missing.length ? 'blocked' : 'enabled' });
     }
     const isEnabled = id => state.get(id)?.enabled === true;
-    return Object.freeze({ rows: Object.freeze(ordered.map(item => state.get(item.id))), row: id => state.get(id), isEnabled,
+    const dependency = (id, kind) => Object.freeze({ id, kind, title: byId.get(id)?.title ?? id, status: state.get(id)?.status ?? 'not-installed' });
+    const details = new Map(ordered.map(item => {
+      const { desired, enabled, missing, status } = state.get(item.id);
+      return [item.id, Object.freeze({ id: item.id, title: item.title, version: item.version, description: item.description, area: item.area,
+        packageId: item.packageId, packageTitle: item.packageTitle, required: item.required, desired, enabled, status,
+        dependsOn: list(item.dependsOn.map(id => byId.get(id).title)), missing: list(missing.map(id => byId.get(id).title)),
+        optionalDependsOn: item.optionalDependsOn,
+        dependencies: list([...item.dependsOn.map(id => dependency(id, 'required')), ...item.optionalDependsOn.map(id => dependency(id, 'optional'))]),
+        switchBlocked: switchBlock(item, !desired, id => state.get(id)), routes: item.pages.length + item.native.length })];
+    }));
+    const packages = list([...groups.values()].map(({ id, title, version, ids }) => Object.freeze({ id, title, version,
+      features: list(ids.map(feature => details.get(feature))) })));
+    return Object.freeze({ rows: list(details.values()), packages, row: id => details.get(id), isEnabled,
+      publicHome: list(ordered.filter(item => item.publicHome && isEnabled(item.id)).map(item => item.publicHome)),
       navigation: area => ordered.filter(item => item.area === area && isEnabled(item.id)).flatMap(item => item.navigation) });
   }
 
@@ -123,15 +172,16 @@ export function createModuleRegistry(declarations) {
     if (typeof enabled !== 'boolean') throw new HttpError(422, 'Module switches require an explicit enabled state');
     if (definition.required && !enabled) throw new HttpError(422, `${definition.title} is a required module`);
     const before = view(flags);
+    const blocked = switchBlock(definition, enabled, before.row);
+    if (blocked) throw new HttpError(409, blocked);
     const after = view([...flags.filter(row => row.id !== id), { id, enabled }]);
     const updated = after.row(id);
-    if (enabled && !updated.enabled) throw new HttpError(409, `Enable ${updated.missing.join(', ')} before enabling ${updated.title}.`);
-    const affected = before.rows.filter(item => item.id !== id && item.enabled && !after.isEnabled(item.id));
-    if (!enabled && affected.length) throw new HttpError(409, `Disable ${affected.map(item => item.title).join(', ')} before disabling ${definition.title}.`);
     return { ...updated, changed: before.row(id).desired !== enabled };
   }
 
-  return Object.freeze({ pages, view, planChange,
+  const policy = JSON.stringify(ordered.map(item => [item.id, item.area, item.required, item.defaultEnabled, item.dependsOn, item.optionalDependsOn,
+    [...item.pages, ...item.native].map(route => [route.path, route.methods, route.name ?? null, route.access, route.apiScope ?? null, Boolean(route.upgrade)])]));
+  return Object.freeze({ pages, view, planChange, policy,
     matchPage: path => pages.find(route => route.matches(path)),
     matchRequest(path, method) {
       const verb = method === 'HEAD' ? 'GET' : method;

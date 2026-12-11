@@ -1,7 +1,7 @@
-import { createModuleRegistry } from '../app/Services/ModuleRegistry.mjs';
-import { authentication } from './authentication/module.mjs';
-import { workspace } from './workspace/module.mjs';
-import { administration } from './administration/module.mjs';
+import { createModuleCatalog } from '../app/Services/ModuleCatalog.mjs';
+import { loadInstalledModules } from './install-list.mjs';
 
-// This trusted manifest is the installation boundary for application modules.
-export const appModules = createModuleRegistry([authentication, ...workspace, ...administration]);
+// The explicit install list is shared with Git preflight; each ID resolves to its own module.mjs.
+export const modulePackages = await loadInstalledModules(new URL('./', import.meta.url));
+export const appModuleCatalog = createModuleCatalog(modulePackages);
+export const appModules = appModuleCatalog.registry;

@@ -4,6 +4,8 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { databasePaths } from './database.mjs';
 import { loadDeployment } from './deployment.mjs';
+import { appModuleCatalog } from '../modules/index.mjs';
+import { addModuleFields } from '../app/Services/ModuleCatalog.mjs';
 
 export function signingPaths({ root = process.cwd() } = {}) {
   const canonical = resolve(root, 'storage/framework/.wire-secret');
@@ -20,7 +22,7 @@ async function localKey(filename) {
   return readFile(filename);
 }
 
-export async function loadConfiguration({ root = process.cwd(), env = process.env, requireExisting = false } = {}) {
+export async function loadConfiguration({ root = process.cwd(), env = process.env, requireExisting = false, moduleCatalog = appModuleCatalog } = {}) {
   const port = Number(env.PORT ?? 3000);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT must be an integer from 0 through 65535');
   const production = env.NODE_ENV === 'production';
@@ -33,5 +35,13 @@ export async function loadConfiguration({ root = process.cwd(), env = process.en
     throw new Error('Worker setup needs the main instance’s existing signing key');
   }) : await localKey(keyfile));
   if (!requireExisting) await mkdir(dirname(database), { recursive: true, mode: 0o700 });
-  return { ...deployment, port, production, database, secret, origin: env.PUBLIC_ORIGIN, smtpUrl: env.SMTP_URL, mailFrom: env.MAIL_FROM };
+  const settings = { ...deployment, port, production, database, secret, origin: env.PUBLIC_ORIGIN, smtpUrl: env.SMTP_URL, mailFrom: env.MAIL_FROM };
+  return addModuleFields(settings, moduleCatalog.build('configuration', env), 'configuration');
+}
+
+export function configuredDelivery({ smtpUrl, mailFrom }, moduleCatalog = appModuleCatalog) {
+  if (!smtpUrl) return undefined;
+  const { smtpSender } = moduleCatalog.build('providers');
+  if (typeof smtpSender !== 'function') throw new Error('The Authentication SMTP provider is required');
+  return smtpSender(smtpUrl, mailFrom);
 }

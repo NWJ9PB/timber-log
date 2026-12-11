@@ -4,7 +4,7 @@ import { parse } from 'parse5';
 import { createStarterApp } from '../../bootstrap/app.mjs';
 import { openAccounts } from '../../app/Models/AccountStore.mjs';
 import { createMailer } from '../../modules/authentication/mail/AccountMail.mjs';
-import { welcome } from '../../modules/authentication/views/screens.mjs';
+import { welcome } from '../../modules/public-site/views/PublicSiteViews.mjs';
 import { freshDatabase } from '../Support/fresh-database.mjs';
 import { serve } from '../Support/http.mjs';
 

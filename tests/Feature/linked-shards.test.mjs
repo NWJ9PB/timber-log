@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { dirname, join, resolve } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
+import { WebSocket } from 'ws';
 import { openAccounts } from '../../app/Models/AccountStore.mjs';
 import { freshDatabase } from '../Support/fresh-database.mjs';
 import { attr } from '../Support/http.mjs';
 
 const consoleEntry = resolve('routes/console.mjs');
 const serverEntry = resolve('public/index.mjs');
-const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(WIRE_|PORT$|NODE_ENV$|PUBLIC_ORIGIN$|SMTP_URL$|MAIL_FROM$)/.test(key)));
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(WIRE_|TICKETING_|PORT$|NODE_ENV$|PUBLIC_ORIGIN$|SMTP_URL$|MAIL_FROM$)/.test(key)));
 const setup = (root, args, overrides = {}) => spawnSync(process.execPath, [consoleEntry, 'app:install', ...args], {
   cwd: root, env: { ...cleanEnv, ...overrides }, encoding: 'utf8', timeout: 14_000,
 });
@@ -48,10 +51,61 @@ test('setup without a shard choice installs standalone without a join credential
   await assert.rejects(readFile(join(dirname(installation(root)), 'shard-join.key')), { code: 'ENOENT' });
 });
 
+test('a previously installed worker cannot initialize the main database payment mode', async t => {
+  const { filename, cleanup } = await freshDatabase();
+  const root = dirname(filename), env = { PORT: '0', WIRE_DATABASE: filename };
+  let main, worker, db;
+  t.after(async () => { await worker?.stop(); await main?.stop(); db?.close(); await cleanup(); });
+  const installed = setup(root, ['--mode', 'main'], env);
+  assert.equal(installed.status, 0, installed.stderr);
+  main = launch(root, env);
+  const base = await until(() => main.log().match(/^Listening on (http:\/\/127\.0\.0\.1:\d+) .* \(main instance\)/m)?.[1]);
+  const profile = setup(root, ['--mode', 'worker', '--main-url', base, '--worker-id', 'mode-drift'], env);
+  assert.equal(profile.status, 0, profile.stderr);
+  db = new DatabaseSync(filename, { readOnly: true });
+  const binding = db.prepare('SELECT mode FROM ticketing_stripe_mode WHERE id = 1');
+  assert.equal(binding.get(), undefined);
+  worker = launch(root, { ...env, TICKETING_STRIPE_SECRET_KEY: 'sk_test_worker_fixture',
+    TICKETING_STRIPE_WEBHOOK_SECRET: 'whsec_worker_fixture' }, ['--worker', 'mode-drift']);
+  await until(() => worker.child.exitCode !== null || binding.get(), 5000);
+  assert.equal(binding.get(), undefined, 'rejected workers cannot bind an unconfigured database');
+  await worker.stop();
+  assert.notEqual(worker.child.exitCode, 0);
+  assert.match(worker.log(), /Worker and main must use the same database, signing key and runtime configuration/);
+  assert.equal((await fetch(`${base}/tickets`)).status, 200);
+});
+
+test('a worker rejected by the main cannot initialize its database schema', async t => {
+  const { filename, cleanup } = await freshDatabase();
+  const root = dirname(filename), env = { PORT: '0', WIRE_DATABASE: filename };
+  let main, worker, db;
+  t.after(async () => { await worker?.stop(); await main?.stop(); db?.close(); await cleanup(); });
+  const installed = setup(root, ['--mode', 'main'], env);
+  assert.equal(installed.status, 0, installed.stderr);
+  main = launch(root, env);
+  const base = await until(() => {
+    if (main.child.exitCode != null) throw new Error(main.log());
+    return main.log().match(/^Listening on (http:\/\/127\.0\.0\.1:\d+) .* \(main instance\)/m)?.[1];
+  });
+  const joined = setup(root, ['--mode', 'worker', '--main-url', base, '--worker-id', 'database-drift'], env);
+  assert.equal(joined.status, 0, joined.stderr);
+
+  const otherDatabase = join(root, 'worker.sqlite');
+  new DatabaseSync(otherDatabase).close();
+  db = new DatabaseSync(otherDatabase, { readOnly: true });
+  const schema = db.prepare('SELECT COUNT(*) AS count FROM sqlite_schema');
+  worker = launch(root, { ...env, WIRE_DATABASE: otherDatabase }, ['--worker', 'database-drift']);
+  await until(() => worker.child.exitCode !== null || schema.get().count > 0);
+  assert.equal(schema.get().count, 0, 'a rejected worker must not initialize the database schema');
+  await worker.stop();
+  assert.equal(worker.child.exitCode, 1, worker.log());
+  assert.match(worker.log(), /Worker and main must use the same database, signing key and runtime configuration/);
+});
+
 test('worker setup authenticates to the main instance and separate worker processes serve app traffic', async t => {
   const { filename, cleanup } = await freshDatabase();
   const root = dirname(filename);
-  const env = { PORT: '0', WIRE_DATABASE: filename };
+  const env = { PORT: '0', WIRE_DATABASE: filename, TICKETING_STRIPE_SECRET_KEY: 'sk_test_link_fixture', TICKETING_STRIPE_WEBHOOK_SECRET: 'whsec_link_fixture' };
   let main, worker, second;
   t.after(async () => { await second?.stop(); await worker?.stop(); await main?.stop(); await cleanup(); });
   const installed = setup(root, ['--mode', 'main'], env);
@@ -59,13 +113,21 @@ test('worker setup authenticates to the main instance and separate worker proces
   const savedMain = await readFile(installation(root), 'utf8');
   assert.equal(JSON.parse(savedMain).mode, 'main');
   const store = openAccounts({ filename });
-  let issued;
+  let issued, gate, code;
   try {
     const admin = store.register({ name: 'Shard operator', email: 'link@example.test', hash: 'not-a-password' });
     store.verifyEmail(store.issueToken(admin.id, 'verify'), admin.id);
     store.grantAdmin(admin.id, admin.email);
     issued = store.startSession(admin.id);
     store.admin.forSession(store.session(issued.token).id).saveSettings({ name: 'Linked Workspace', registrationOpen: true });
+    const startsAt = new Date(Date.now() + 3_600_000).toISOString().slice(0, 16);
+    const show = store.ticketing.createEvent(admin.id, { title: 'Linked show', venue: 'Fixture hall', startsAt,
+      mode: 'general', capacity: '5', price: '0', currency: 'PHP' });
+    [gate] = store.ticketing.manage(admin.id).find(event => event.id === show.id).gates;
+    const order = store.ticketing.reserve(admin.id, show.id, { quantity: '1' });
+    store.ticketing.claimFree(admin.id, order.id);
+    const [ticket] = store.ticketing.order(admin.id, order.id).tickets;
+    ({ code } = store.ticketing.ticket(admin.id, ticket.id));
   } finally { store.close(); }
   main = launch(root, env);
   const base = await until(() => {
@@ -96,6 +158,12 @@ test('worker setup authenticates to the main instance and separate worker proces
   assert.notEqual(mismatched.status, 0);
   assert.match(mismatched.stderr, /same database/i);
   await assert.rejects(readFile(profile(root, 'wrong-db')), { code: 'ENOENT' });
+  const differentProvider = setup(root, ['--mode','worker','--main-url',base,'--worker-id','wrong-ticketing'], {
+    ...env, TICKETING_STRIPE_WEBHOOK_SECRET: 'whsec_other_link_fixture',
+  });
+  assert.notEqual(differentProvider.status, 0, 'a worker with different webhook settings must be rejected');
+  assert.match(differentProvider.stderr, /same .*runtime configuration/i);
+  await assert.rejects(readFile(profile(root, 'wrong-ticketing')), { code: 'ENOENT' });
   const joined = setup(root, ['--mode','worker','--main-url',base,'--worker-id','shard-east'], env);
   assert.equal(joined.status, 0, joined.stderr);
   assert.equal(await readFile(installation(root), 'utf8'), savedMain);
@@ -117,6 +185,27 @@ test('worker setup authenticates to the main instance and separate worker proces
   const update = (await updated.json()).components[0];
   assert.equal(attr(update.html,'data-current-shard'),'shard-east');
   assert.ok(markup.includes('Server status'));
+  const gatePath = `/tickets/events/${gate.eventId}/gates/${gate.id}`, liveUrl = new URL(`${gatePath}/live`, base);
+  liveUrl.protocol = 'ws:';
+  const monitor = new WebSocket(liveUrl, { origin: base, headers: { Cookie: auth }, handshakeTimeout: 4500 });
+  monitor.on('error', () => {});
+  t.after(() => monitor.terminate());
+  const [initialFrame] = await once(monitor, 'message', { signal: AbortSignal.timeout(7000) });
+  assert.deepEqual(JSON.parse(String(initialFrame)), { type: 'snapshot', admitted: 0, scan: null });
+  const scanner = await get(`${gatePath}/scanner`);
+  assert.equal(scanner.status, 200);
+  const form = (await scanner.text()).match(/name="_csrf" value="([^"]+)"/)?.[1];
+  const nonce = scanner.headers.getSetCookie().find(value => value.startsWith('wire_form='))?.split(';')[0];
+  assert.ok(form && nonce);
+  const nextFrame = once(monitor, 'message', { signal: AbortSignal.timeout(7000) });
+  const scanned = await fetch(base + `${gatePath}/scan`, { method: 'POST', headers: { cookie: `${auth}; ${nonce}`, origin: base,
+    'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ _csrf: form, code }) });
+  assert.equal(scanned.status, 200);
+  const outcome = await scanned.json(), [push] = await nextFrame, snapshot = JSON.parse(String(push));
+  assert.equal(snapshot.admitted, 1);
+  assert.equal(snapshot.scan.id, outcome.id);
+  assert.equal(snapshot.scan.outcome, 'admitted');
+  monitor.close();
   const west = setup(root, ['--mode','worker','--main-url',base,'--worker-id','shard-west'], env);
   assert.equal(west.status, 0, west.stderr);
   second = launch(root, env, ['--worker', 'shard-west']);
@@ -145,4 +234,56 @@ test('worker setup authenticates to the main instance and separate worker proces
     const html = await response.text();
     return attr(html, 'data-current-shard') === 'main' && html.includes('data-shard-id="shard-east" data-shard-status="unresponsive"');
   });
+});
+
+test('linked workers agree on the API proxy configuration and retain verified ingress', async t => {
+  const { filename, cleanup } = await freshDatabase();
+  const root = dirname(filename), ingressKey = randomBytes(32).toString('hex');
+  const env = { PORT: '0', WIRE_DATABASE: filename, PUBLIC_ORIGIN: 'https://localhost', WIRE_API_PROXY_SECRET: ingressKey };
+  let main, worker;
+  t.after(async () => { await worker?.stop(); await main?.stop(); await cleanup(); });
+  const installed = setup(root, ['--mode', 'main'], env);
+  assert.equal(installed.status, 0, installed.stderr);
+  const store = openAccounts({ filename });
+  let session, access;
+  try {
+    const user = store.register({ name: 'API operator', email: 'operator@example.test', hash: 'fixture-only' });
+    store.verifyEmail(store.issueToken(user.id, 'verify'), user.id);
+    store.grantAdmin(user.id, user.email);
+    session = store.startSession(user.id);
+    access = store.apiTokens.issue(store.session(session.token), 'fixture-only', { name: 'Fixture', expiresIn: '7', account: 'yes' });
+  } finally { store.close(); }
+  main = launch(root, env);
+  const base = await until(() => {
+    if (main.child.exitCode != null) throw new Error(main.log());
+    return main.log().match(/^Listening on (http:\/\/127\.0\.0\.1:\d+) .* \(main instance\)/m)?.[1];
+  });
+  const get = (path, headers = {}) => fetch(base + path, { headers: { connection: 'close', ...headers }, redirect: 'manual', signal: AbortSignal.timeout(4000) });
+  const verified = { 'x-wire-api-proxy': ingressKey, 'x-forwarded-proto': 'https', 'x-forwarded-for': '2001:db8::21' };
+  const integration = { authorization: `Bearer ${access.secret}` };
+  const assertIngress = async () => {
+    const denied = await get('/api/v1/me', integration);
+    assert.equal(denied.status, 403);
+    await denied.body?.cancel();
+    const allowed = await get('/api/v1/me', { ...integration, ...verified });
+    assert.equal(allowed.status, 200);
+    assert.equal((await allowed.json()).data.email, 'operator@example.test');
+  };
+  await assertIngress();
+  const setupWorker = id => ['--mode', 'worker', '--main-url', base, '--worker-id', id];
+  const mismatch = setup(root, setupWorker('wrong-proxy'), { ...env, WIRE_API_PROXY_SECRET: randomBytes(32).toString('hex') });
+  assert.notEqual(mismatch.status, 0);
+  assert.match(mismatch.stderr, /same .*runtime configuration/i);
+  await assert.rejects(readFile(profile(root, 'wrong-proxy')), { code: 'ENOENT' });
+  const joined = setup(root, setupWorker('api-worker'), env);
+  assert.equal(joined.status, 0, joined.stderr);
+  worker = launch(root, env, ['--worker', 'api-worker']);
+  await until(async () => {
+    if (worker.child.exitCode != null) throw new Error(worker.log());
+    const response = await get('/admin', { cookie: `__Host-wire_auth=${session.token}` });
+    const html = await response.text();
+    return response.status === 200 && attr(html, 'data-current-shard') === 'api-worker';
+  });
+  assert.notEqual(worker.child.pid, main.child.pid);
+  await assertIngress();
 });

@@ -189,17 +189,21 @@ export async function runLinkedMain({ config, deliver, key }) {
   });
   meter.attach(server);
   server.on('close', app.close);
+  // Upgrades terminate on the main listener. Workers publish through the shared scan journal.
+  server.on('upgrade', app.upgrade);
   server.once('error', error => { console.error(`Could not listen: ${error.code ?? error.name}`); app.close(); process.exitCode = 1; });
-  armShutdown(server);
+  armShutdown(server, app.closeSockets);
   server.listen(config.port, '127.0.0.1', () => announceListener(server.address().port, app.workspaceName(), 'main instance'));
 }
 
 export async function runLinkedWorker({ config, deliver, profile, key }) {
   const id = profile.id, instance = randomId(), proof = forwardProof(key, id, instance);
   const identity = await sharedIdentity(config);
+  const check = await controlCall(profile.mainUrl, key, 'preflight', { id, identity });
+  if (check?.accepted !== true) throw new Error('The main instance did not accept the worker profile');
   let latest = null, joined = false, inFlight = false, timer;
   const topology = () => latest ? { ...latest, current: id } : { mode: 'shard', current: id, shards: [{ id, status: 'starting' }], usage: null };
-  const app = createStarterApp({ ...config, deliver, topology, sharedRuntime: true });
+  const app = createStarterApp({ ...config, deliver, topology, sharedRuntime: true, linkedWorker: true });
   const local = app.handler(), meter = createServerUsage();
   const server = createServer(options, (req, res) => {
     if (!isLocal(req) || !same(req.headers[forwardHeader], proof)) {

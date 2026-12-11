@@ -58,13 +58,13 @@ export function createWeb({ secret, origin = null, secure = false }) {
       appendCookie(res, `${authCookie}=${login.token}${attrs}${login.remember ? `; Max-Age=${login.maxAge}` : ''}`);
     },
     clear(res) { appendCookie(res, `${authCookie}=${attrs}; Max-Age=0`); },
-    async readForm(req, session) {
+    async readForm(req, session, { maxBytes = 4096 } = {}) {
       if (req.headers['sec-fetch-site'] === 'cross-site' || (req.headers.origin && req.headers.origin !== address(req))) {
         throw new HttpError(403, 'The form origin was not allowed');
       }
       const type = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
       if (type !== formType) throw new HttpError(415, 'Expected a web form');
-      const values = new URLSearchParams((await readBody(req, 4096)).toString('utf8'));
+      const values = new URLSearchParams((await readBody(req, maxBytes)).toString('utf8'));
       const nonce = cookie(req, formCookie);
       if (values.getAll('_csrf').length !== 1 || !validToken(nonce) || !same(values.get('_csrf'), csrf(nonce, session))) {
         throw new HttpError(403, 'The form expired. Reload the page and try again.');

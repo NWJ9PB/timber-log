@@ -1,28 +1,37 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { migrate } from '../../database/migrations/index.mjs';
 import { normalizeEmail, opaqueToken, validToken } from '../Services/Credentials.mjs';
-import { administrationData } from '../../modules/administration/models/AdministrationStore.mjs';
+import { appModuleCatalog } from '../../modules/index.mjs';
+import { addModuleFields } from '../Services/ModuleCatalog.mjs';
 import { HttpError } from '../../packages/wire-node/src/index.mjs';
 
 const idFor = token => createHash('sha256').update(token).digest('hex');
 const hour = 3600 * 1000;
 const userFields = 'id, name, email, theme, role, status, invited_at AS invitedAt, verified_at AS verifiedAt, created_at AS createdAt';
 
-export function openAccounts({ filename = ':memory:', now = Date.now, sessionTtl = 12 * hour, rememberTtl = 30 * 24 * hour } = {}) {
+export function openAccounts({ filename = ':memory:', now = Date.now, sessionTtl = 12 * hour, rememberTtl = 30 * 24 * hour,
+  moduleCatalog = appModuleCatalog, migrateSchema = true } = {}) {
+  if (!migrateSchema && (filename === ':memory:' || !existsSync(filename))) throw new Error('A linked worker requires the main instance’s existing database');
   const db = new DatabaseSync(filename);
-  db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
-  if (filename !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
 
   const transaction = (work, writable = true) => {
     db.exec(writable ? 'BEGIN IMMEDIATE' : 'BEGIN');
     try { const result = work(); db.exec('COMMIT'); return result; }
     catch (error) { db.exec('ROLLBACK'); throw error; }
   };
-  migrate(db, transaction);
-  const admin = administrationData(db, now, transaction);
+  try {
+    db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    if (migrateSchema) {
+      if (filename !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
+      migrate(db, transaction, moduleCatalog);
+    }
+  }
+  catch (error) { db.close(); throw error; }
 
-  const sql = {
+  let sql;
+  try { sql = {
     register: db.prepare('INSERT INTO users(id, name, email, hash, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING'),
     byId: db.prepare(`SELECT ${userFields}, hash FROM users WHERE id = ?`),
     byEmail: db.prepare(`SELECT ${userFields}, hash FROM users WHERE email = ?`),
@@ -52,7 +61,7 @@ export function openAccounts({ filename = ':memory:', now = Date.now, sessionTtl
     grantAdmin: db.prepare("UPDATE users SET role = 'admin' WHERE id = ? AND email = ? COLLATE BINARY AND status = 'active' AND invited_at IS NULL RETURNING email, role, verified_at IS NOT NULL AS verified"),
     otherAdmin: db.prepare("SELECT 1 FROM users WHERE id <> ? AND role = 'admin' AND status = 'active' AND invited_at IS NULL AND verified_at IS NOT NULL LIMIT 1"),
 
-  };
+  }; } catch (error) { db.close(); throw error; }
   let closed = false;
   const publicUser = row => { if (!row) return null; const { hash, ...user } = row; return user; };
   const tokenRow = (token, purpose) => validToken(token) ? sql.token.get(idFor(token), purpose, now()) ?? null : null;
@@ -82,9 +91,19 @@ export function openAccounts({ filename = ':memory:', now = Date.now, sessionTtl
     }
   }
 
-  return {
+  let data;
+  try {
+    data = moduleCatalog.build('models', { db, now, transaction, startSession });
+    if (!data.admin) throw new Error('The Administration data provider is required');
+    // A password reset must still revoke credentials while their feature is disabled.
+    const table = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?");
+    for (const [key, name] of [['passkeys', 'auth_passkeys'], ['apiTokens', 'api_tokens']]) {
+      if (typeof data[key]?.clearUser !== 'function' && table.get(name)) throw new Error(`Keep the ${key} provider installed for this database; disable its feature instead.`);
+    }
+  } catch (error) { db.close(); throw error; }
+  const { admin, passkeys, apiTokens } = data;
+  const accounts = {
     close() { if (!closed) { db.close(); closed = true; } },
-    admin,
     setupAdministrator({ name, email, hash }) {
       return transaction(() => {
         if (db.prepare("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").get()) throw new HttpError(409, 'An administrator already exists');
@@ -162,6 +181,8 @@ export function openAccounts({ filename = ':memory:', now = Date.now, sessionTtl
         const row = tokenRow(token, 'reset');
         if (!row) return false;
         sql.reset.run(newHash, now(), row.userId);
+        passkeys?.clearUser(row.userId);
+        apiTokens?.clearUser(row.userId);
         revokeAfterPassword(row.userId);
         return true;
       });
@@ -181,4 +202,6 @@ export function openAccounts({ filename = ':memory:', now = Date.now, sessionTtl
       });
     },
   };
+  try { return addModuleFields(accounts, data, 'models'); }
+  catch (error) { accounts.close(); throw error; }
 }

@@ -4,11 +4,9 @@ import { up as addAdministration } from './003_add_administration.mjs';
 import { up as addSharedRuntime } from './004_add_shared_runtime.mjs';
 import { up as addModuleStates } from './005_add_module_states.mjs';
 import { up as addMaintenance } from './006_add_maintenance.mjs';
-import { up as addWorkspaceBranding } from '../../modules/administration/migrations/007_add_workspace_branding.mjs';
-import { up as addColorwayPresets } from '../../modules/administration/migrations/008_add_colorway_presets.mjs';
-import { up as addColorwaySurfaces } from '../../modules/administration/migrations/009_add_colorway_surfaces.mjs';
+import { appModuleCatalog } from '../../modules/index.mjs';
 
-export function migrate(db, transaction) {
+export function migrate(db, transaction, catalog = appModuleCatalog) {
   transaction(() => {
     createAccounts(db);
     addRoles(db);
@@ -16,8 +14,9 @@ export function migrate(db, transaction) {
     addSharedRuntime(db);
     addModuleStates(db);
     addMaintenance(db);
-    addWorkspaceBranding(db);
-    addColorwayPresets(db);
-    addColorwaySurfaces(db);
+    for (const { number, up } of catalog.migrations) {
+      const result = up(db);
+      if (typeof result?.then === 'function' || typeof result?.next === 'function') throw new TypeError(`Module migration ${number} must be synchronous`);
+    }
   });
 }
